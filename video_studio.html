@@ -49,6 +49,14 @@
                 </div>
 
                 <div class="control-group">
+                    <label class="control-label" for="image-fit-input">Cách hiển thị ảnh</label>
+                    <select id="image-fit-input">
+                        <option value="contain">Hiển thị toàn bộ ảnh</option>
+                        <option value="cover">Lấp đầy khung, có thể cắt mép</option>
+                    </select>
+                </div>
+
+                <div class="control-group">
                     <label class="control-label" for="audio-input">File nhạc</label>
                     <div class="file-picker">
                         <i class="fas fa-music text-blue-600"></i>
@@ -125,6 +133,38 @@
                         <option value="Trebuchet MS">Trebuchet MS</option>
                         <option value="Courier New">Courier New</option>
                     </select>
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="position-x-input">
+                        <span>Vị trí ngang của khung chữ</span>
+                        <span id="position-x-value" class="control-value">50%</span>
+                    </label>
+                    <input id="position-x-input" type="range" min="10" max="90" step="1" value="50">
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="position-y-input">
+                        <span>Vị trí dọc của khung chữ</span>
+                        <span id="position-y-value" class="control-value">62%</span>
+                    </label>
+                    <input id="position-y-input" type="range" min="12" max="88" step="1" value="62">
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="max-lines-input">
+                        <span>Số dòng tối đa trong khung</span>
+                        <span id="max-lines-value" class="control-value">6 dòng</span>
+                    </label>
+                    <input id="max-lines-input" type="range" min="2" max="12" step="1" value="6">
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="panel-width-input">
+                        <span>Độ rộng khung chữ</span>
+                        <span id="panel-width-value" class="control-value">86%</span>
+                    </label>
+                    <input id="panel-width-input" type="range" min="50" max="95" step="1" value="86">
                 </div>
 
                 <div class="control-group color-row">

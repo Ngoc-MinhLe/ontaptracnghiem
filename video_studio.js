@@ -5,6 +5,7 @@ const audioInput = document.getElementById('audio-input');
 const textFileInput = document.getElementById('text-file-input');
 const textInput = document.getElementById('text-input');
 const textModeInput = document.getElementById('text-mode-input');
+const imageFitInput = document.getElementById('image-fit-input');
 const effectInput = document.getElementById('effect-input');
 const speedInput = document.getElementById('speed-input');
 const durationInput = document.getElementById('duration-input');
@@ -12,6 +13,10 @@ const durationNumber = document.getElementById('duration-number');
 const fontSizeInput = document.getElementById('font-size-input');
 const fontInput = document.getElementById('font-input');
 const textColorInput = document.getElementById('text-color-input');
+const positionXInput = document.getElementById('position-x-input');
+const positionYInput = document.getElementById('position-y-input');
+const maxLinesInput = document.getElementById('max-lines-input');
+const panelWidthInput = document.getElementById('panel-width-input');
 const previewButton = document.getElementById('preview-button');
 const exportButton = document.getElementById('export-button');
 const resetButton = document.getElementById('reset-button');
@@ -22,6 +27,10 @@ const textFileName = document.getElementById('text-file-name');
 const speedValue = document.getElementById('speed-value');
 const durationValue = document.getElementById('duration-value');
 const fontSizeValue = document.getElementById('font-size-value');
+const positionXValue = document.getElementById('position-x-value');
+const positionYValue = document.getElementById('position-y-value');
+const maxLinesValue = document.getElementById('max-lines-value');
+const panelWidthValue = document.getElementById('panel-width-value');
 const timeValue = document.getElementById('time-value');
 const statusText = document.getElementById('studio-status');
 const progressBar = document.getElementById('progress-bar');
@@ -53,12 +62,17 @@ function getSettings() {
     return {
         text: textInput.value.trim(),
         textMode: textModeInput.value,
+        imageFit: imageFitInput.value,
         effect: effectInput.value,
         speed: Number(speedInput.value),
         duration: clamp(Number(durationInput.value), 5, 1800),
         fontSize: Number(fontSizeInput.value),
         font: fontInput.value,
         color: textColorInput.value,
+        positionX: Number(positionXInput.value),
+        positionY: Number(positionYInput.value),
+        maxLines: Number(maxLinesInput.value),
+        panelWidth: Number(panelWidthInput.value),
     };
 }
 
@@ -67,6 +81,10 @@ function updateLabels() {
     durationValue.textContent = `${durationInput.value} giây · tối đa 30 phút`;
     durationNumber.value = durationInput.value;
     fontSizeValue.textContent = `${fontSizeInput.value}px`;
+    positionXValue.textContent = `${positionXInput.value}%`;
+    positionYValue.textContent = `${positionYInput.value}%`;
+    maxLinesValue.textContent = `${maxLinesInput.value} dòng`;
+    panelWidthValue.textContent = `${panelWidthInput.value}%`;
     timeValue.textContent = `0.0 / ${Number(durationInput.value).toFixed(1)} giây`;
 }
 
@@ -103,8 +121,10 @@ function wrapText(text, maxWidth, font) {
     return lines;
 }
 
-function drawImageCover(image) {
-    const scale = Math.max(canvas.width / image.width, canvas.height / image.height);
+function drawImage(image, fitMode) {
+    const scale = fitMode === 'contain'
+        ? Math.min(canvas.width / image.width, canvas.height / image.height)
+        : Math.max(canvas.width / image.width, canvas.height / image.height);
     const width = image.width * scale;
     const height = image.height * scale;
     ctx.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
@@ -112,8 +132,11 @@ function drawImageCover(image) {
 
 function drawBackground() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const settings = getSettings();
     if (state.image && state.image.complete && state.image.naturalWidth) {
-        drawImageCover(state.image);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        drawImage(state.image, settings.imageFit);
         ctx.fillStyle = 'rgba(2, 6, 23, 0.34)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
     } else {
@@ -139,10 +162,11 @@ function drawText(settings, elapsed) {
     if (!settings.text) return;
 
     const font = `700 ${settings.fontSize}px "${settings.font}", Arial, sans-serif`;
-    const panelWidth = canvas.width * 0.86;
+    const panelWidth = canvas.width * (settings.panelWidth / 100);
     const textWidth = panelWidth - canvas.width * 0.08;
     const lineHeight = settings.fontSize * 1.18;
-    const maxVisibleLines = Math.max(5, Math.floor((canvas.height * 0.56 - 56) / lineHeight));
+    const fitLineLimit = Math.max(2, Math.floor((canvas.height * 0.56 - 56) / lineHeight));
+    const maxVisibleLines = Math.min(settings.maxLines, fitLineLimit);
     const allLines = wrapText(settings.text, textWidth, font);
     const durationProgress = clamp(elapsed / settings.duration, 0, 1);
     let visibleLines = allLines;
@@ -160,8 +184,8 @@ function drawText(settings, elapsed) {
 
     const totalHeight = Math.min(canvas.height * 0.56 - 56, visibleLines.length * lineHeight);
     const panelHeight = totalHeight + 56;
-    const targetX = canvas.width / 2;
-    const targetY = canvas.height * 0.62;
+    const targetX = canvas.width * (settings.positionX / 100);
+    const targetY = canvas.height * (settings.positionY / 100);
     const introDuration = Math.min(3, 1.8 / settings.speed);
     const introProgress = easeOutCubic(elapsed / introDuration);
     const holdTime = Math.max(0, elapsed - introDuration);
@@ -338,8 +362,8 @@ async function loadFfmpeg() {
     if (state.ffmpeg) return state.ffmpeg;
     setStatus('Đang tải bộ mã xuất MP4 lần đầu...', 52);
     const [{ FFmpeg }, { fetchFile, toBlobURL }] = await Promise.all([
-        import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/+esm'),
-        import('https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.2/+esm'),
+        import('./vendor/ffmpeg/index.js'),
+        import('./vendor/ffmpeg-util/index.js'),
     ]);
     const ffmpeg = new FFmpeg();
     ffmpeg.on('progress', ({ progress }) => {
@@ -347,6 +371,7 @@ async function loadFfmpeg() {
     });
     const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
     await ffmpeg.load({
+        classWorkerURL: new URL('./vendor/ffmpeg/worker.js', document.baseURI).href,
         coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
         wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
     });
@@ -461,6 +486,7 @@ function resetStudio() {
     textFileName.textContent = 'Có thể tải nội dung từ Word (.docx) hoặc TXT';
     textInput.value = 'Chúc bạn học tốt và đạt kết quả cao!';
     textModeInput.value = 'typewriter';
+    imageFitInput.value = 'contain';
     effectInput.value = 'slide-left';
     speedInput.value = '1';
     durationInput.value = '120';
@@ -468,6 +494,10 @@ function resetStudio() {
     fontSizeInput.value = '54';
     fontInput.value = 'Inter';
     textColorInput.value = '#ffffff';
+    positionXInput.value = '50';
+    positionYInput.value = '62';
+    maxLinesInput.value = '6';
+    panelWidthInput.value = '86';
     updateLabels();
     progressBar.style.width = '0%';
     setStatus('Đã đặt lại. Hãy chọn ảnh hoặc bắt đầu bằng nền màu.');
@@ -496,12 +526,14 @@ fitDurationButton.addEventListener('click', () => {
     setStatus(`Đã tính thời lượng khoảng ${getSettings().duration} giây theo nội dung.`);
 });
 
-[textInput, textModeInput, effectInput, speedInput, durationInput, fontSizeInput, fontInput, textColorInput].forEach((control) => {
-    control.addEventListener('input', () => {
+[textInput, textModeInput, imageFitInput, effectInput, speedInput, durationInput, fontSizeInput, fontInput, textColorInput, positionXInput, positionYInput, maxLinesInput, panelWidthInput].forEach((control) => {
+    const refreshPreview = () => {
         if (control === durationInput) durationNumber.value = durationInput.value;
         updateLabels();
         if (!state.previewing) drawFrame(0);
-    });
+    };
+    control.addEventListener('input', refreshPreview);
+    control.addEventListener('change', refreshPreview);
 });
 
 previewButton.addEventListener('click', startPreview);
