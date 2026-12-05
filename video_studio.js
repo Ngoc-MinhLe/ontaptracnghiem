@@ -156,8 +156,6 @@ function drawBackground() {
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         drawImage(state.image, settings.imageFit);
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.34)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
     } else {
         const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
         gradient.addColorStop(0, '#0f766e');
@@ -170,11 +168,13 @@ function drawBackground() {
         ctx.fill();
     }
 
-    const shade = ctx.createLinearGradient(0, canvas.height * 0.42, 0, canvas.height);
-    shade.addColorStop(0, 'rgba(2, 6, 23, 0)');
-    shade.addColorStop(1, 'rgba(2, 6, 23, 0.58)');
-    ctx.fillStyle = shade;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!state.image) {
+        const shade = ctx.createLinearGradient(0, canvas.height * 0.42, 0, canvas.height);
+        shade.addColorStop(0, 'rgba(2, 6, 23, 0)');
+        shade.addColorStop(1, 'rgba(2, 6, 23, 0.28)');
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
 }
 
 function drawText(settings, elapsed) {
