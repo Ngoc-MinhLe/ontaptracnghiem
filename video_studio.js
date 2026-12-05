@@ -48,10 +48,6 @@ const state = {
     previewStartedAt: 0,
     previewOffset: 0,
     exporting: false,
-    ffmpeg: null,
-    lastFfmpegLog: '',
-    transcodeDuration: 0,
-    transcodeStartedAt: 0,
 };
 
 state.audio.preload = 'auto';
@@ -109,18 +105,6 @@ function setStatus(message, progress = null) {
     if (progress !== null) {
         progressBar.style.width = `${clamp(progress, 0, 100)}%`;
     }
-}
-
-function describeError(error) {
-    if (error instanceof Error && error.message) return error.message;
-    if (typeof error === 'string' && error) return error;
-    try {
-        const serialized = JSON.stringify(error);
-        if (serialized && serialized !== '{}') return serialized;
-    } catch (serializationError) {
-        // Keep the fallback below for non-serializable browser errors.
-    }
-    return state.lastFfmpegLog || 'Không xác định được nguyên nhân. Hãy mở Console để xem chi tiết.';
 }
 
 function wrapText(text, maxWidth, font) {
@@ -369,7 +353,7 @@ async function recordWebm() {
     };
     const tick = (timestamp) => {
         const elapsed = (timestamp - startedAt) / 1000;
-        const percent = clamp((elapsed / duration) * 50, 0, 50);
+        const percent = clamp((elapsed / duration) * 100, 0, 100);
         drawFrame(Math.min(elapsed, duration));
         setStatus(`Đang ghi hình... ${Math.round((elapsed / duration) * 100)}%`, percent);
         if (elapsed >= duration) finish();
@@ -383,48 +367,10 @@ async function recordWebm() {
     return blobPromise;
 }
 
-async function loadFfmpeg() {
-    if (state.ffmpeg) return state.ffmpeg;
-    setStatus('Đang tải bộ mã xuất MP4 lần đầu...', 52);
-    const [{ FFmpeg }, { fetchFile }] = await Promise.all([
-        import('./vendor/ffmpeg/index.js'),
-        import('./vendor/ffmpeg-util/index.js'),
-    ]);
-    const ffmpeg = new FFmpeg();
-    ffmpeg.on('log', ({ message }) => {
-        state.lastFfmpegLog = message || '';
-        const timeMatch = String(message || '').match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
-        if (timeMatch && state.transcodeDuration > 0) {
-            const seconds = Number(timeMatch[1]) * 3600 + Number(timeMatch[2]) * 60 + Number(timeMatch[3]);
-            const progress = clamp(seconds / state.transcodeDuration, 0, 1);
-            setStatus(`Đang chuyển sang MP4... ${Math.round(progress * 100)}%`, 50 + progress * 50);
-        }
-    });
-    ffmpeg.on('progress', ({ progress }) => {
-        const normalized = Number(progress);
-        if (Number.isFinite(normalized) && normalized >= 0 && normalized <= 1) {
-            setStatus(`Đang chuyển sang MP4... ${Math.round(normalized * 100)}%`, 50 + normalized * 50);
-        } else {
-            setStatus('Đang chuyển sang MP4... FFmpeg đang xử lý', 60);
-        }
-    });
-    const baseURL = new URL('./vendor/ffmpeg-core/', document.baseURI);
-    await ffmpeg.load({
-        classWorkerURL: new URL('./vendor/ffmpeg/worker.js', document.baseURI).href,
-        coreURL: new URL('ffmpeg-core.js', baseURL).href,
-        wasmURL: new URL('ffmpeg-core.wasm', baseURL).href,
-    });
-    state.ffmpeg = { engine: ffmpeg, fetchFile };
-    return state.ffmpeg;
-}
-
-async function exportMp4() {
+async function exportWebm() {
     if (state.exporting) return;
     stopPreview(true);
     state.exporting = true;
-    state.lastFfmpegLog = '';
-    state.transcodeDuration = getSettings().duration;
-    state.transcodeStartedAt = performance.now();
     exportButton.disabled = true;
     previewButton.disabled = true;
     resetButton.disabled = true;
@@ -432,34 +378,17 @@ async function exportMp4() {
 
     try {
         const webm = await recordWebm();
-        const { engine, fetchFile } = await loadFfmpeg();
-        await engine.writeFile('input.webm', await fetchFile(webm));
-        const execTimeout = Math.max(120000, getSettings().duration * 15000);
-        await engine.exec([
-            '-i', 'input.webm',
-            '-c:v', 'libx264',
-            '-preset', 'ultrafast',
-            '-crf', '23',
-            '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac',
-            '-b:a', '128k',
-            '-movflags', '+faststart',
-            '-t', String(getSettings().duration),
-            'output.mp4',
-        ], execTimeout);
-        const data = await engine.readFile('output.mp4');
-        const mp4 = new Blob([data], { type: 'video/mp4' });
-        const url = URL.createObjectURL(mp4);
+        const url = URL.createObjectURL(webm);
         const link = document.createElement('a');
         link.href = url;
-        link.download = 'video-chu-chuyen-dong.mp4';
+        link.download = 'video-chu-chuyen-dong.webm';
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setStatus('Đã xuất MP4 và bắt đầu tải xuống.', 100);
+        setStatus('Đã tạo WebM và bắt đầu tải xuống.', 100);
         drawFrame(getSettings().duration);
     } catch (error) {
         console.error(error);
-        setStatus(`Xuất video thất bại: ${describeError(error)}`, 0);
+        setStatus(`Xuất video thất bại: ${error?.message || String(error) || 'lỗi không xác định'}`, 0);
     } finally {
         state.exporting = false;
         exportButton.disabled = false;
@@ -475,7 +404,7 @@ function loadImage(file) {
     image.onload = () => {
         state.image = image;
         drawFrame(0);
-        setStatus('Đã tải ảnh. Bạn có thể xem trước hoặc xuất MP4.');
+        setStatus('Đã tải ảnh. Bạn có thể xem trước hoặc tải WebM.');
     };
     image.src = state.imageUrl;
     imageName.textContent = file.name;
@@ -588,7 +517,7 @@ previewSeekInput.addEventListener('input', () => {
 });
 
 previewButton.addEventListener('click', startPreview);
-exportButton.addEventListener('click', exportMp4);
+exportButton.addEventListener('click', exportWebm);
 resetButton.addEventListener('click', resetStudio);
 
 updateLabels();
