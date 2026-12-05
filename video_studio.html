@@ -59,11 +59,24 @@
 
                 <div class="control-group">
                     <label class="control-label" for="text-input">Nội dung chữ</label>
-                    <textarea id="text-input" maxlength="180" placeholder="Ví dụ: Chúc bạn học tốt và đạt kết quả cao!">Chúc bạn học tốt và đạt kết quả cao!</textarea>
+                    <textarea id="text-input" placeholder="Nhập nội dung dài hoặc tải file Word ở bên dưới...">Chúc bạn học tốt và đạt kết quả cao!</textarea>
+                    <div class="file-picker mt-2">
+                        <i class="fas fa-file-word text-blue-600"></i>
+                        <input id="text-file-input" type="file" accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+                    </div>
+                    <div id="text-file-name" class="file-name">Có thể tải nội dung từ Word (.docx) hoặc TXT</div>
                 </div>
 
                 <div class="control-group">
-                    <label class="control-label" for="effect-input">Hiệu ứng chữ</label>
+                    <label class="control-label" for="text-mode-input">Cách hiển thị nội dung dài</label>
+                    <select id="text-mode-input">
+                        <option value="typewriter">Hiện dần từng chữ</option>
+                        <option value="scroll">Cuộn dọc từ từ</option>
+                    </select>
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="effect-input">Hiệu ứng xuất hiện</label>
                     <select id="effect-input">
                         <option value="slide-left">Bay vào từ trái</option>
                         <option value="slide-right">Bay vào từ phải</option>
@@ -84,9 +97,13 @@
                 <div class="control-group">
                     <label class="control-label" for="duration-input">
                         <span>Thời lượng video</span>
-                        <span id="duration-value" class="control-value">10 giây</span>
+                        <button id="fit-duration-button" class="fit-duration-button" type="button">Tự tính theo nội dung</button>
                     </label>
-                    <input id="duration-input" type="range" min="5" max="60" step="1" value="10">
+                    <div class="duration-row">
+                        <input id="duration-input" type="range" min="5" max="1800" step="1" value="120">
+                        <div class="duration-number"><input id="duration-number" type="number" min="5" max="1800" step="1" value="120" aria-label="Thời lượng tính bằng giây"><span>giây</span></div>
+                    </div>
+                    <div id="duration-value" class="duration-help">Tối đa 30 phút, tùy theo độ dài nội dung</div>
                 </div>
 
                 <div class="control-group">
@@ -95,6 +112,19 @@
                         <span id="font-size-value" class="control-value">54px</span>
                     </label>
                     <input id="font-size-input" type="range" min="28" max="100" step="1" value="54">
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="font-input">Font chữ</label>
+                    <select id="font-input">
+                        <option value="Inter">Inter</option>
+                        <option value="Arial">Arial</option>
+                        <option value="Georgia">Georgia</option>
+                        <option value="Times New Roman">Times New Roman</option>
+                        <option value="Verdana">Verdana</option>
+                        <option value="Trebuchet MS">Trebuchet MS</option>
+                        <option value="Courier New">Courier New</option>
+                    </select>
                 </div>
 
                 <div class="control-group color-row">
@@ -108,7 +138,7 @@
                 </div>
                 <button id="reset-button" class="studio-button secondary" type="button"><i class="fas fa-rotate-left mr-2"></i>Đặt lại</button>
 
-                <p class="studio-note"><i class="fas fa-lock mr-1 text-emerald-600"></i> Ảnh và nhạc được xử lý trong trình duyệt, không tải lên máy chủ. Lần đầu xuất MP4 sẽ tải bộ mã FFmpeg khoảng vài chục MB.</p>
+                <p class="studio-note"><i class="fas fa-lock mr-1 text-emerald-600"></i> Ảnh, nhạc và nội dung Word được xử lý trong trình duyệt, không tải lên máy chủ. Lần đầu xuất MP4 sẽ tải bộ mã FFmpeg khoảng vài chục MB.</p>
             </section>
 
             <section class="studio-card studio-preview" aria-label="Xem trước video">
@@ -117,7 +147,7 @@
                     <canvas id="video-canvas" width="1280" height="720"></canvas>
                 </div>
                 <div class="preview-meta">
-                    <span id="time-value">0.0 / 10.0 giây</span>
+                    <span id="time-value">0.0 / 120.0 giây</span>
                     <span>Đầu ra: MP4, 1280 × 720</span>
                 </div>
                 <div id="studio-status" class="studio-status" role="status">Sẵn sàng. Hãy chọn ảnh hoặc bắt đầu bằng nền màu.</div>
@@ -126,6 +156,7 @@
         </div>
     </main>
 
+    <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
     <script src="video_studio.js"></script>
 </body>
 </html>

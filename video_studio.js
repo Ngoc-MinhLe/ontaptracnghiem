@@ -2,17 +2,23 @@ const canvas = document.getElementById('video-canvas');
 const ctx = canvas.getContext('2d');
 const imageInput = document.getElementById('image-input');
 const audioInput = document.getElementById('audio-input');
+const textFileInput = document.getElementById('text-file-input');
 const textInput = document.getElementById('text-input');
+const textModeInput = document.getElementById('text-mode-input');
 const effectInput = document.getElementById('effect-input');
 const speedInput = document.getElementById('speed-input');
 const durationInput = document.getElementById('duration-input');
+const durationNumber = document.getElementById('duration-number');
 const fontSizeInput = document.getElementById('font-size-input');
+const fontInput = document.getElementById('font-input');
 const textColorInput = document.getElementById('text-color-input');
 const previewButton = document.getElementById('preview-button');
 const exportButton = document.getElementById('export-button');
 const resetButton = document.getElementById('reset-button');
+const fitDurationButton = document.getElementById('fit-duration-button');
 const imageName = document.getElementById('image-name');
 const audioName = document.getElementById('audio-name');
+const textFileName = document.getElementById('text-file-name');
 const speedValue = document.getElementById('speed-value');
 const durationValue = document.getElementById('duration-value');
 const fontSizeValue = document.getElementById('font-size-value');
@@ -46,19 +52,29 @@ function easeOutCubic(value) {
 function getSettings() {
     return {
         text: textInput.value.trim(),
+        textMode: textModeInput.value,
         effect: effectInput.value,
         speed: Number(speedInput.value),
-        duration: Number(durationInput.value),
+        duration: clamp(Number(durationInput.value), 5, 1800),
         fontSize: Number(fontSizeInput.value),
+        font: fontInput.value,
         color: textColorInput.value,
     };
 }
 
 function updateLabels() {
     speedValue.textContent = `${Number(speedInput.value).toFixed(1)}x`;
-    durationValue.textContent = `${durationInput.value} giây`;
+    durationValue.textContent = `${durationInput.value} giây · tối đa 30 phút`;
+    durationNumber.value = durationInput.value;
     fontSizeValue.textContent = `${fontSizeInput.value}px`;
     timeValue.textContent = `0.0 / ${Number(durationInput.value).toFixed(1)} giây`;
+}
+
+function setDuration(value) {
+    const duration = clamp(Math.round(Number(value) || 5), 5, 1800);
+    durationInput.value = String(duration);
+    durationNumber.value = String(duration);
+    updateLabels();
 }
 
 function setStatus(message, progress = null) {
@@ -122,13 +138,30 @@ function drawBackground() {
 function drawText(settings, elapsed) {
     if (!settings.text) return;
 
-    const font = `700 ${settings.fontSize}px Inter, Arial, sans-serif`;
-    const maxWidth = canvas.width * 0.82;
-    const lines = wrapText(settings.text, maxWidth, font);
+    const font = `700 ${settings.fontSize}px "${settings.font}", Arial, sans-serif`;
+    const panelWidth = canvas.width * 0.86;
+    const textWidth = panelWidth - canvas.width * 0.08;
     const lineHeight = settings.fontSize * 1.18;
-    const totalHeight = lines.length * lineHeight;
+    const maxVisibleLines = Math.max(5, Math.floor((canvas.height * 0.56 - 56) / lineHeight));
+    const allLines = wrapText(settings.text, textWidth, font);
+    const durationProgress = clamp(elapsed / settings.duration, 0, 1);
+    let visibleLines = allLines;
+
+    if (settings.textMode === 'typewriter') {
+        const visibleCharacters = Math.floor(settings.text.length * durationProgress);
+        const partialText = settings.text.slice(0, Math.max(1, visibleCharacters));
+        const typedLines = wrapText(partialText, textWidth, font);
+        visibleLines = typedLines.slice(-maxVisibleLines);
+    } else if (allLines.length > maxVisibleLines) {
+        const maxStart = allLines.length - maxVisibleLines;
+        const start = Math.floor(maxStart * durationProgress);
+        visibleLines = allLines.slice(start, start + maxVisibleLines);
+    }
+
+    const totalHeight = Math.min(canvas.height * 0.56 - 56, visibleLines.length * lineHeight);
+    const panelHeight = totalHeight + 56;
     const targetX = canvas.width / 2;
-    const targetY = canvas.height * 0.72 - totalHeight / 2;
+    const targetY = canvas.height * 0.62;
     const introDuration = Math.min(3, 1.8 / settings.speed);
     const introProgress = easeOutCubic(elapsed / introDuration);
     const holdTime = Math.max(0, elapsed - introDuration);
@@ -148,21 +181,34 @@ function drawText(settings, elapsed) {
     if (settings.effect === 'fade') opacity = introProgress;
 
     ctx.save();
-    ctx.translate(x, y + totalHeight / 2);
+    ctx.translate(x, y);
     ctx.rotate(rotation);
     ctx.scale(scale, scale);
     ctx.globalAlpha = opacity;
+    ctx.translate(-panelWidth / 2, -panelHeight / 2);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.66)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(0, 0, panelWidth, panelHeight, 24);
+    } else {
+        ctx.rect(0, 0, panelWidth, panelHeight);
+    }
+    ctx.fill();
+    ctx.stroke();
+
     ctx.font = font;
-    ctx.textAlign = 'center';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = Math.max(2, settings.fontSize * 0.08);
     ctx.strokeStyle = 'rgba(2, 6, 23, 0.6)';
     ctx.fillStyle = settings.color;
 
-    lines.forEach((line, index) => {
-        const lineY = (index - (lines.length - 1) / 2) * lineHeight;
-        ctx.strokeText(line, 0, lineY, maxWidth);
-        ctx.fillText(line, 0, lineY, maxWidth);
+    visibleLines.forEach((line, index) => {
+        const lineY = 28 + (index + 0.5) * lineHeight;
+        ctx.strokeText(line, 28, lineY, textWidth);
+        ctx.fillText(line, 28, lineY, textWidth);
     });
     ctx.restore();
 }
@@ -377,6 +423,27 @@ function loadAudio(file) {
     setStatus('Đã tải nhạc. Nhạc sẽ được lặp nếu dài hơn thời lượng video.');
 }
 
+async function loadTextFile(file) {
+    try {
+        let text = '';
+        if (file.name.toLowerCase().endsWith('.docx')) {
+            if (!window.mammoth) throw new Error('Chưa tải được bộ đọc Word. Hãy kiểm tra kết nối Internet.');
+            const result = await window.mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+            text = result.value || '';
+        } else {
+            text = await file.text();
+        }
+        textInput.value = text.trim();
+        textFileName.textContent = `${file.name} · ${textInput.value.length.toLocaleString('vi-VN')} ký tự`;
+        setStatus('Đã nạp nội dung. Bạn có thể tự tính thời lượng theo số ký tự.');
+        updateLabels();
+        drawFrame(0);
+    } catch (error) {
+        textFileName.textContent = 'Không đọc được file nội dung';
+        setStatus(`Không thể đọc nội dung: ${error.message || 'lỗi không xác định'}`);
+    }
+}
+
 function resetStudio() {
     stopPreview(true);
     if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
@@ -388,13 +455,18 @@ function resetStudio() {
     state.audio.removeAttribute('src');
     imageInput.value = '';
     audioInput.value = '';
+    textFileInput.value = '';
     imageName.textContent = 'Chưa chọn ảnh';
     audioName.textContent = 'Chưa chọn nhạc';
+    textFileName.textContent = 'Có thể tải nội dung từ Word (.docx) hoặc TXT';
     textInput.value = 'Chúc bạn học tốt và đạt kết quả cao!';
+    textModeInput.value = 'typewriter';
     effectInput.value = 'slide-left';
     speedInput.value = '1';
-    durationInput.value = '10';
+    durationInput.value = '120';
+    durationNumber.value = '120';
     fontSizeInput.value = '54';
+    fontInput.value = 'Inter';
     textColorInput.value = '#ffffff';
     updateLabels();
     progressBar.style.width = '0%';
@@ -410,8 +482,23 @@ audioInput.addEventListener('change', () => {
     if (audioInput.files[0]) loadAudio(audioInput.files[0]);
 });
 
-[textInput, effectInput, speedInput, durationInput, fontSizeInput, textColorInput].forEach((control) => {
+textFileInput.addEventListener('change', () => {
+    if (textFileInput.files[0]) loadTextFile(textFileInput.files[0]);
+});
+
+durationNumber.addEventListener('input', () => setDuration(durationNumber.value));
+
+fitDurationButton.addEventListener('click', () => {
+    const settings = getSettings();
+    const charactersPerSecond = settings.textMode === 'typewriter' ? 18 : 25;
+    const calculated = Math.ceil(settings.text.length / charactersPerSecond + 4);
+    setDuration(calculated);
+    setStatus(`Đã tính thời lượng khoảng ${getSettings().duration} giây theo nội dung.`);
+});
+
+[textInput, textModeInput, effectInput, speedInput, durationInput, fontSizeInput, fontInput, textColorInput].forEach((control) => {
     control.addEventListener('input', () => {
+        if (control === durationInput) durationNumber.value = durationInput.value;
         updateLabels();
         if (!state.previewing) drawFrame(0);
     });
