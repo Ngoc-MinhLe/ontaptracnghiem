@@ -50,6 +50,8 @@ const state = {
     exporting: false,
     ffmpeg: null,
     lastFfmpegLog: '',
+    transcodeDuration: 0,
+    transcodeStartedAt: 0,
 };
 
 state.audio.preload = 'auto';
@@ -391,9 +393,20 @@ async function loadFfmpeg() {
     const ffmpeg = new FFmpeg();
     ffmpeg.on('log', ({ message }) => {
         state.lastFfmpegLog = message || '';
+        const timeMatch = String(message || '').match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
+        if (timeMatch && state.transcodeDuration > 0) {
+            const seconds = Number(timeMatch[1]) * 3600 + Number(timeMatch[2]) * 60 + Number(timeMatch[3]);
+            const progress = clamp(seconds / state.transcodeDuration, 0, 1);
+            setStatus(`Đang chuyển sang MP4... ${Math.round(progress * 100)}%`, 50 + progress * 50);
+        }
     });
     ffmpeg.on('progress', ({ progress }) => {
-        setStatus(`Đang chuyển sang MP4... ${Math.round(progress * 100)}%`, 50 + progress * 50);
+        const normalized = Number(progress);
+        if (Number.isFinite(normalized) && normalized >= 0 && normalized <= 1) {
+            setStatus(`Đang chuyển sang MP4... ${Math.round(normalized * 100)}%`, 50 + normalized * 50);
+        } else {
+            setStatus('Đang chuyển sang MP4... FFmpeg đang xử lý', 60);
+        }
     });
     const baseURL = new URL('./vendor/ffmpeg-core/', document.baseURI);
     await ffmpeg.load({
@@ -410,6 +423,8 @@ async function exportMp4() {
     stopPreview(true);
     state.exporting = true;
     state.lastFfmpegLog = '';
+    state.transcodeDuration = getSettings().duration;
+    state.transcodeStartedAt = performance.now();
     exportButton.disabled = true;
     previewButton.disabled = true;
     resetButton.disabled = true;
@@ -419,6 +434,7 @@ async function exportMp4() {
         const webm = await recordWebm();
         const { engine, fetchFile } = await loadFfmpeg();
         await engine.writeFile('input.webm', await fetchFile(webm));
+        const execTimeout = Math.max(120000, getSettings().duration * 15000);
         await engine.exec([
             '-i', 'input.webm',
             '-c:v', 'libx264',
@@ -430,7 +446,7 @@ async function exportMp4() {
             '-movflags', '+faststart',
             '-t', String(getSettings().duration),
             'output.mp4',
-        ]);
+        ], execTimeout);
         const data = await engine.readFile('output.mp4');
         const mp4 = new Blob([data], { type: 'video/mp4' });
         const url = URL.createObjectURL(mp4);
