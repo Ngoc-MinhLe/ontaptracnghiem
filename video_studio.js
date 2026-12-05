@@ -1,0 +1,425 @@
+const canvas = document.getElementById('video-canvas');
+const ctx = canvas.getContext('2d');
+const imageInput = document.getElementById('image-input');
+const audioInput = document.getElementById('audio-input');
+const textInput = document.getElementById('text-input');
+const effectInput = document.getElementById('effect-input');
+const speedInput = document.getElementById('speed-input');
+const durationInput = document.getElementById('duration-input');
+const fontSizeInput = document.getElementById('font-size-input');
+const textColorInput = document.getElementById('text-color-input');
+const previewButton = document.getElementById('preview-button');
+const exportButton = document.getElementById('export-button');
+const resetButton = document.getElementById('reset-button');
+const imageName = document.getElementById('image-name');
+const audioName = document.getElementById('audio-name');
+const speedValue = document.getElementById('speed-value');
+const durationValue = document.getElementById('duration-value');
+const fontSizeValue = document.getElementById('font-size-value');
+const timeValue = document.getElementById('time-value');
+const statusText = document.getElementById('studio-status');
+const progressBar = document.getElementById('progress-bar');
+
+const state = {
+    image: null,
+    imageUrl: null,
+    audioUrl: null,
+    audioFile: null,
+    audio: new Audio(),
+    previewing: false,
+    previewFrame: null,
+    previewStartedAt: 0,
+    exporting: false,
+    ffmpeg: null,
+};
+
+state.audio.preload = 'auto';
+state.audio.loop = true;
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const lerp = (from, to, amount) => from + (to - from) * amount;
+
+function easeOutCubic(value) {
+    return 1 - Math.pow(1 - clamp(value, 0, 1), 3);
+}
+
+function getSettings() {
+    return {
+        text: textInput.value.trim(),
+        effect: effectInput.value,
+        speed: Number(speedInput.value),
+        duration: Number(durationInput.value),
+        fontSize: Number(fontSizeInput.value),
+        color: textColorInput.value,
+    };
+}
+
+function updateLabels() {
+    speedValue.textContent = `${Number(speedInput.value).toFixed(1)}x`;
+    durationValue.textContent = `${durationInput.value} giây`;
+    fontSizeValue.textContent = `${fontSizeInput.value}px`;
+    timeValue.textContent = `0.0 / ${Number(durationInput.value).toFixed(1)} giây`;
+}
+
+function setStatus(message, progress = null) {
+    statusText.textContent = message;
+    if (progress !== null) {
+        progressBar.style.width = `${clamp(progress, 0, 100)}%`;
+    }
+}
+
+function wrapText(text, maxWidth, font) {
+    ctx.font = font;
+    const words = text.split(/\s+/).filter(Boolean);
+    const lines = [];
+    let line = '';
+
+    words.forEach((word) => {
+        const candidate = line ? `${line} ${word}` : word;
+        if (ctx.measureText(candidate).width <= maxWidth || !line) {
+            line = candidate;
+        } else {
+            lines.push(line);
+            line = word;
+        }
+    });
+    if (line) lines.push(line);
+    return lines;
+}
+
+function drawImageCover(image) {
+    const scale = Math.max(canvas.width / image.width, canvas.height / image.height);
+    const width = image.width * scale;
+    const height = image.height * scale;
+    ctx.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+}
+
+function drawBackground() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (state.image && state.image.complete && state.image.naturalWidth) {
+        drawImageCover(state.image);
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.34)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    } else {
+        const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+        gradient.addColorStop(0, '#0f766e');
+        gradient.addColorStop(1, '#1d4ed8');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.beginPath();
+        ctx.arc(canvas.width * 0.82, canvas.height * 0.22, canvas.height * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    const shade = ctx.createLinearGradient(0, canvas.height * 0.42, 0, canvas.height);
+    shade.addColorStop(0, 'rgba(2, 6, 23, 0)');
+    shade.addColorStop(1, 'rgba(2, 6, 23, 0.58)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function drawText(settings, elapsed) {
+    if (!settings.text) return;
+
+    const font = `700 ${settings.fontSize}px Inter, Arial, sans-serif`;
+    const maxWidth = canvas.width * 0.82;
+    const lines = wrapText(settings.text, maxWidth, font);
+    const lineHeight = settings.fontSize * 1.18;
+    const totalHeight = lines.length * lineHeight;
+    const targetX = canvas.width / 2;
+    const targetY = canvas.height * 0.72 - totalHeight / 2;
+    const introDuration = Math.min(3, 1.8 / settings.speed);
+    const introProgress = easeOutCubic(elapsed / introDuration);
+    const holdTime = Math.max(0, elapsed - introDuration);
+    let x = targetX;
+    let y = targetY;
+    let opacity = 1;
+    let scale = 1;
+    let rotation = 0;
+
+    if (settings.effect === 'slide-left') x = lerp(-canvas.width * 0.65, targetX, introProgress);
+    if (settings.effect === 'slide-right') x = lerp(canvas.width * 1.65, targetX, introProgress);
+    if (settings.effect === 'float') {
+        y += lerp(52, 0, introProgress) + Math.sin(holdTime * 2.2) * 9;
+        rotation = Math.sin(holdTime * 1.6) * 0.012;
+    }
+    if (settings.effect === 'zoom') scale = lerp(0.35, 1, introProgress);
+    if (settings.effect === 'fade') opacity = introProgress;
+
+    ctx.save();
+    ctx.translate(x, y + totalHeight / 2);
+    ctx.rotate(rotation);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = opacity;
+    ctx.font = font;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = Math.max(2, settings.fontSize * 0.08);
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.6)';
+    ctx.fillStyle = settings.color;
+
+    lines.forEach((line, index) => {
+        const lineY = (index - (lines.length - 1) / 2) * lineHeight;
+        ctx.strokeText(line, 0, lineY, maxWidth);
+        ctx.fillText(line, 0, lineY, maxWidth);
+    });
+    ctx.restore();
+}
+
+function drawFrame(elapsed) {
+    const settings = getSettings();
+    const safeElapsed = clamp(elapsed, 0, settings.duration);
+    drawBackground();
+    drawText(settings, safeElapsed);
+    timeValue.textContent = `${safeElapsed.toFixed(1)} / ${settings.duration.toFixed(1)} giây`;
+}
+
+function stopPreview(resetTime = false) {
+    state.previewing = false;
+    if (state.previewFrame) cancelAnimationFrame(state.previewFrame);
+    state.previewFrame = null;
+    state.audio.pause();
+    if (resetTime) state.audio.currentTime = 0;
+    previewButton.innerHTML = '<i class="fas fa-play mr-2"></i>Xem trước';
+}
+
+function previewTick(timestamp) {
+    if (!state.previewing) return;
+    const duration = getSettings().duration;
+    const elapsed = (timestamp - state.previewStartedAt) / 1000;
+    if (elapsed >= duration) {
+        drawFrame(duration);
+        stopPreview(true);
+        setStatus('Đã xem hết video. Bạn có thể chỉnh lại rồi xem tiếp.');
+        return;
+    }
+    drawFrame(elapsed);
+    state.previewFrame = requestAnimationFrame(previewTick);
+}
+
+async function startPreview() {
+    if (state.exporting) return;
+    if (state.previewing) {
+        stopPreview(true);
+        setStatus('Đã tạm dừng xem trước.');
+        return;
+    }
+    const settings = getSettings();
+    state.previewing = true;
+    state.previewStartedAt = performance.now();
+    state.audio.currentTime = 0;
+    previewButton.innerHTML = '<i class="fas fa-stop mr-2"></i>Dừng xem trước';
+    setStatus('Đang xem trước...');
+    if (state.audioFile) {
+        try {
+            await state.audio.play();
+        } catch (error) {
+            setStatus('Không thể phát nhạc trong trình duyệt này. Video vẫn có thể xuất không nhạc.');
+        }
+    }
+    drawFrame(0);
+    state.previewStartedAt = performance.now();
+    state.previewFrame = requestAnimationFrame(previewTick);
+    durationValue.textContent = `${settings.duration} giây`;
+}
+
+function chooseRecorderMimeType() {
+    const candidates = [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm',
+    ];
+    return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || '';
+}
+
+async function recordWebm() {
+    if (!canvas.captureStream || !window.MediaRecorder) {
+        throw new Error('Trình duyệt chưa hỗ trợ ghi video canvas. Hãy dùng Chrome, Edge hoặc Cốc Cốc mới nhất.');
+    }
+
+    if (state.audioFile) {
+        state.audio.currentTime = 0;
+        await state.audio.play();
+    }
+
+    const stream = canvas.captureStream(30);
+    if (state.audioFile) {
+        const captureAudio = state.audio.captureStream || state.audio.mozCaptureStream;
+        if (!captureAudio) throw new Error('Trình duyệt chưa hỗ trợ ghép file nhạc vào video.');
+        captureAudio.call(state.audio).getAudioTracks().forEach((track) => stream.addTrack(track));
+    }
+
+    const mimeType = chooseRecorderMimeType();
+    const recorder = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 6000000 } : undefined);
+    const chunks = [];
+    let frame = null;
+
+    const blobPromise = new Promise((resolve, reject) => {
+        recorder.ondataavailable = (event) => {
+            if (event.data && event.data.size) chunks.push(event.data);
+        };
+        recorder.onerror = () => reject(new Error('Không thể ghi video trên trình duyệt này.'));
+        recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType || 'video/webm' }));
+    });
+
+    const duration = getSettings().duration;
+    const startedAt = performance.now();
+    const finish = () => {
+        if (frame) cancelAnimationFrame(frame);
+        if (recorder.state !== 'inactive') recorder.stop();
+        state.audio.pause();
+        state.audio.currentTime = 0;
+        stream.getTracks().forEach((track) => track.stop());
+    };
+    const tick = (timestamp) => {
+        const elapsed = (timestamp - startedAt) / 1000;
+        const percent = clamp((elapsed / duration) * 50, 0, 50);
+        drawFrame(Math.min(elapsed, duration));
+        setStatus(`Đang ghi hình... ${Math.round((elapsed / duration) * 100)}%`, percent);
+        if (elapsed >= duration) finish();
+        else frame = requestAnimationFrame(tick);
+    };
+
+    recorder.start(250);
+    state.audio.currentTime = 0;
+    if (state.audioFile && state.audio.paused) await state.audio.play();
+    frame = requestAnimationFrame(tick);
+    return blobPromise;
+}
+
+async function loadFfmpeg() {
+    if (state.ffmpeg) return state.ffmpeg;
+    setStatus('Đang tải bộ mã xuất MP4 lần đầu...', 52);
+    const [{ FFmpeg }, { fetchFile, toBlobURL }] = await Promise.all([
+        import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/+esm'),
+        import('https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.2/+esm'),
+    ]);
+    const ffmpeg = new FFmpeg();
+    ffmpeg.on('progress', ({ progress }) => {
+        setStatus(`Đang chuyển sang MP4... ${Math.round(progress * 100)}%`, 50 + progress * 50);
+    });
+    const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
+    await ffmpeg.load({
+        coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
+        wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
+    });
+    state.ffmpeg = { engine: ffmpeg, fetchFile };
+    return state.ffmpeg;
+}
+
+async function exportMp4() {
+    if (state.exporting) return;
+    stopPreview(true);
+    state.exporting = true;
+    exportButton.disabled = true;
+    previewButton.disabled = true;
+    resetButton.disabled = true;
+    progressBar.style.width = '0%';
+
+    try {
+        const webm = await recordWebm();
+        const { engine, fetchFile } = await loadFfmpeg();
+        await engine.writeFile('input.webm', await fetchFile(webm));
+        await engine.exec([
+            '-i', 'input.webm',
+            '-c:v', 'libx264',
+            '-preset', 'ultrafast',
+            '-crf', '23',
+            '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac',
+            '-b:a', '128k',
+            '-movflags', '+faststart',
+            '-t', String(getSettings().duration),
+            'output.mp4',
+        ]);
+        const data = await engine.readFile('output.mp4');
+        const mp4 = new Blob([data], { type: 'video/mp4' });
+        const url = URL.createObjectURL(mp4);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'video-chu-chuyen-dong.mp4';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setStatus('Đã xuất MP4 và bắt đầu tải xuống.', 100);
+        drawFrame(getSettings().duration);
+    } catch (error) {
+        console.error(error);
+        setStatus(`Xuất video thất bại: ${error.message || 'lỗi không xác định'}`, 0);
+    } finally {
+        state.exporting = false;
+        exportButton.disabled = false;
+        previewButton.disabled = false;
+        resetButton.disabled = false;
+    }
+}
+
+function loadImage(file) {
+    if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
+    state.imageUrl = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+        state.image = image;
+        drawFrame(0);
+        setStatus('Đã tải ảnh. Bạn có thể xem trước hoặc xuất MP4.');
+    };
+    image.src = state.imageUrl;
+    imageName.textContent = file.name;
+}
+
+function loadAudio(file) {
+    if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
+    state.audioUrl = URL.createObjectURL(file);
+    state.audioFile = file;
+    state.audio.src = state.audioUrl;
+    state.audio.load();
+    audioName.textContent = file.name;
+    setStatus('Đã tải nhạc. Nhạc sẽ được lặp nếu dài hơn thời lượng video.');
+}
+
+function resetStudio() {
+    stopPreview(true);
+    if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
+    if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
+    state.image = null;
+    state.imageUrl = null;
+    state.audioUrl = null;
+    state.audioFile = null;
+    state.audio.removeAttribute('src');
+    imageInput.value = '';
+    audioInput.value = '';
+    imageName.textContent = 'Chưa chọn ảnh';
+    audioName.textContent = 'Chưa chọn nhạc';
+    textInput.value = 'Chúc bạn học tốt và đạt kết quả cao!';
+    effectInput.value = 'slide-left';
+    speedInput.value = '1';
+    durationInput.value = '10';
+    fontSizeInput.value = '54';
+    textColorInput.value = '#ffffff';
+    updateLabels();
+    progressBar.style.width = '0%';
+    setStatus('Đã đặt lại. Hãy chọn ảnh hoặc bắt đầu bằng nền màu.');
+    drawFrame(0);
+}
+
+imageInput.addEventListener('change', () => {
+    if (imageInput.files[0]) loadImage(imageInput.files[0]);
+});
+
+audioInput.addEventListener('change', () => {
+    if (audioInput.files[0]) loadAudio(audioInput.files[0]);
+});
+
+[textInput, effectInput, speedInput, durationInput, fontSizeInput, textColorInput].forEach((control) => {
+    control.addEventListener('input', () => {
+        updateLabels();
+        if (!state.previewing) drawFrame(0);
+    });
+});
+
+previewButton.addEventListener('click', startPreview);
+exportButton.addEventListener('click', exportMp4);
+resetButton.addEventListener('click', resetStudio);
+
+updateLabels();
+drawFrame(0);

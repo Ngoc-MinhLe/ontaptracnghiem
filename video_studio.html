@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Công cụ tạo video chữ chuyển động</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/js/all.min.js"></script>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="video_studio.css">
+    <script src="ads.js"></script>
+</head>
+<body class="video-studio-page">
+    <header class="sticky-header py-4 px-6">
+        <div class="max-w-6xl mx-auto flex justify-between items-center gap-4">
+            <div>
+                <a href="index.html" class="inline-flex items-center text-blue-600 hover:text-blue-800 font-bold mb-2 transition-colors text-sm">
+                    <i class="fas fa-chevron-left mr-2"></i> Quay lại trang chủ
+                </a>
+                <h1 class="text-lg md:text-xl font-bold text-gray-800 uppercase">Công cụ tạo video</h1>
+            </div>
+            <span class="hidden md:inline-flex items-center gap-2 text-sm text-slate-500">
+                <i class="fas fa-wand-magic-sparkles text-blue-600"></i> Ảnh, nhạc và chữ chuyển động
+            </span>
+        </div>
+    </header>
+
+    <main class="studio-shell">
+        <section class="studio-hero">
+            <div>
+                <div class="studio-eyebrow">Video Studio</div>
+                <h1>Tạo video chữ chuyển động</h1>
+                <p>Chọn một ảnh, thêm nhạc, nhập nội dung và xuất nhanh thành file MP4 ngay trên trình duyệt.</p>
+            </div>
+            <a class="back-link text-blue-600 hover:text-blue-800 font-bold text-sm" href="index.html">Xem các môn ôn tập <i class="fas fa-arrow-right ml-1"></i></a>
+        </section>
+
+        <div class="studio-grid">
+            <section class="studio-card studio-controls" aria-label="Thiết lập video">
+                <h2><i class="fas fa-sliders mr-2 text-blue-600"></i>Thiết lập video</h2>
+
+                <div class="control-group">
+                    <label class="control-label" for="image-input">Ảnh nền</label>
+                    <div class="file-picker">
+                        <i class="fas fa-image text-blue-600"></i>
+                        <input id="image-input" type="file" accept="image/*">
+                    </div>
+                    <div id="image-name" class="file-name">Chưa chọn ảnh</div>
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="audio-input">File nhạc</label>
+                    <div class="file-picker">
+                        <i class="fas fa-music text-blue-600"></i>
+                        <input id="audio-input" type="file" accept="audio/*">
+                    </div>
+                    <div id="audio-name" class="file-name">Chưa chọn nhạc</div>
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="text-input">Nội dung chữ</label>
+                    <textarea id="text-input" maxlength="180" placeholder="Ví dụ: Chúc bạn học tốt và đạt kết quả cao!">Chúc bạn học tốt và đạt kết quả cao!</textarea>
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="effect-input">Hiệu ứng chữ</label>
+                    <select id="effect-input">
+                        <option value="slide-left">Bay vào từ trái</option>
+                        <option value="slide-right">Bay vào từ phải</option>
+                        <option value="float">Nổi nhẹ</option>
+                        <option value="zoom">Phóng to</option>
+                        <option value="fade">Tan dần</option>
+                    </select>
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="speed-input">
+                        <span>Tốc độ hiệu ứng</span>
+                        <span id="speed-value" class="control-value">1.0x</span>
+                    </label>
+                    <input id="speed-input" type="range" min="0.5" max="2.5" step="0.1" value="1">
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="duration-input">
+                        <span>Thời lượng video</span>
+                        <span id="duration-value" class="control-value">10 giây</span>
+                    </label>
+                    <input id="duration-input" type="range" min="5" max="60" step="1" value="10">
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label" for="font-size-input">
+                        <span>Cỡ chữ</span>
+                        <span id="font-size-value" class="control-value">54px</span>
+                    </label>
+                    <input id="font-size-input" type="range" min="28" max="100" step="1" value="54">
+                </div>
+
+                <div class="control-group color-row">
+                    <label class="control-label mb-0" for="text-color-input">Màu chữ</label>
+                    <input id="text-color-input" type="color" value="#ffffff" aria-label="Màu chữ">
+                </div>
+
+                <div class="studio-actions">
+                    <button id="preview-button" class="studio-button preview" type="button"><i class="fas fa-play mr-2"></i>Xem trước</button>
+                    <button id="export-button" class="studio-button export" type="button"><i class="fas fa-file-video mr-2"></i>Xuất MP4</button>
+                </div>
+                <button id="reset-button" class="studio-button secondary" type="button"><i class="fas fa-rotate-left mr-2"></i>Đặt lại</button>
+
+                <p class="studio-note"><i class="fas fa-lock mr-1 text-emerald-600"></i> Ảnh và nhạc được xử lý trong trình duyệt, không tải lên máy chủ. Lần đầu xuất MP4 sẽ tải bộ mã FFmpeg khoảng vài chục MB.</p>
+            </section>
+
+            <section class="studio-card studio-preview" aria-label="Xem trước video">
+                <h2><i class="fas fa-display mr-2 text-blue-600"></i>Xem trước</h2>
+                <div class="canvas-wrap">
+                    <canvas id="video-canvas" width="1280" height="720"></canvas>
+                </div>
+                <div class="preview-meta">
+                    <span id="time-value">0.0 / 10.0 giây</span>
+                    <span>Đầu ra: MP4, 1280 × 720</span>
+                </div>
+                <div id="studio-status" class="studio-status" role="status">Sẵn sàng. Hãy chọn ảnh hoặc bắt đầu bằng nền màu.</div>
+                <div class="studio-progress" aria-hidden="true"><div id="progress-bar"></div></div>
+            </section>
+        </div>
+    </main>
+
+    <script src="video_studio.js"></script>
+</body>
+</html>
