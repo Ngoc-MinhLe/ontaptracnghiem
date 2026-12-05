@@ -32,6 +32,8 @@ const positionYValue = document.getElementById('position-y-value');
 const maxLinesValue = document.getElementById('max-lines-value');
 const panelWidthValue = document.getElementById('panel-width-value');
 const timeValue = document.getElementById('time-value');
+const previewSeekInput = document.getElementById('preview-seek-input');
+const previewSeekValue = document.getElementById('preview-seek-value');
 const statusText = document.getElementById('studio-status');
 const progressBar = document.getElementById('progress-bar');
 
@@ -44,8 +46,10 @@ const state = {
     previewing: false,
     previewFrame: null,
     previewStartedAt: 0,
+    previewOffset: 0,
     exporting: false,
     ffmpeg: null,
+    lastFfmpegLog: '',
 };
 
 state.audio.preload = 'auto';
@@ -86,6 +90,9 @@ function updateLabels() {
     maxLinesValue.textContent = `${maxLinesInput.value} dòng`;
     panelWidthValue.textContent = `${panelWidthInput.value}%`;
     timeValue.textContent = `0.0 / ${Number(durationInput.value).toFixed(1)} giây`;
+    previewSeekInput.max = durationInput.value;
+    previewSeekInput.value = String(clamp(Number(previewSeekInput.value), 0, Number(durationInput.value)));
+    previewSeekValue.textContent = `${Number(previewSeekInput.value).toFixed(1)} giây`;
 }
 
 function setDuration(value) {
@@ -100,6 +107,18 @@ function setStatus(message, progress = null) {
     if (progress !== null) {
         progressBar.style.width = `${clamp(progress, 0, 100)}%`;
     }
+}
+
+function describeError(error) {
+    if (error instanceof Error && error.message) return error.message;
+    if (typeof error === 'string' && error) return error;
+    try {
+        const serialized = JSON.stringify(error);
+        if (serialized && serialized !== '{}') return serialized;
+    } catch (serializationError) {
+        // Keep the fallback below for non-serializable browser errors.
+    }
+    return state.lastFfmpegLog || 'Không xác định được nguyên nhân. Hãy mở Console để xem chi tiết.';
 }
 
 function wrapText(text, maxWidth, font) {
@@ -243,6 +262,8 @@ function drawFrame(elapsed) {
     drawBackground();
     drawText(settings, safeElapsed);
     timeValue.textContent = `${safeElapsed.toFixed(1)} / ${settings.duration.toFixed(1)} giây`;
+    previewSeekInput.value = String(safeElapsed);
+    previewSeekValue.textContent = `${safeElapsed.toFixed(1)} giây`;
 }
 
 function stopPreview(resetTime = false) {
@@ -257,7 +278,7 @@ function stopPreview(resetTime = false) {
 function previewTick(timestamp) {
     if (!state.previewing) return;
     const duration = getSettings().duration;
-    const elapsed = (timestamp - state.previewStartedAt) / 1000;
+    const elapsed = state.previewOffset + (timestamp - state.previewStartedAt) / 1000;
     if (elapsed >= duration) {
         drawFrame(duration);
         stopPreview(true);
@@ -276,9 +297,11 @@ async function startPreview() {
         return;
     }
     const settings = getSettings();
+    const startAt = clamp(Number(previewSeekInput.value), 0, settings.duration);
     state.previewing = true;
+    state.previewOffset = startAt >= settings.duration ? 0 : startAt;
     state.previewStartedAt = performance.now();
-    state.audio.currentTime = 0;
+    state.audio.currentTime = state.previewOffset;
     previewButton.innerHTML = '<i class="fas fa-stop mr-2"></i>Dừng xem trước';
     setStatus('Đang xem trước...');
     if (state.audioFile) {
@@ -288,7 +311,7 @@ async function startPreview() {
             setStatus('Không thể phát nhạc trong trình duyệt này. Video vẫn có thể xuất không nhạc.');
         }
     }
-    drawFrame(0);
+    drawFrame(state.previewOffset);
     state.previewStartedAt = performance.now();
     state.previewFrame = requestAnimationFrame(previewTick);
     durationValue.textContent = `${settings.duration} giây`;
@@ -361,19 +384,22 @@ async function recordWebm() {
 async function loadFfmpeg() {
     if (state.ffmpeg) return state.ffmpeg;
     setStatus('Đang tải bộ mã xuất MP4 lần đầu...', 52);
-    const [{ FFmpeg }, { fetchFile, toBlobURL }] = await Promise.all([
+    const [{ FFmpeg }, { fetchFile }] = await Promise.all([
         import('./vendor/ffmpeg/index.js'),
         import('./vendor/ffmpeg-util/index.js'),
     ]);
     const ffmpeg = new FFmpeg();
+    ffmpeg.on('log', ({ message }) => {
+        state.lastFfmpegLog = message || '';
+    });
     ffmpeg.on('progress', ({ progress }) => {
         setStatus(`Đang chuyển sang MP4... ${Math.round(progress * 100)}%`, 50 + progress * 50);
     });
-    const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
+    const baseURL = new URL('./vendor/ffmpeg-core/', document.baseURI);
     await ffmpeg.load({
         classWorkerURL: new URL('./vendor/ffmpeg/worker.js', document.baseURI).href,
-        coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
-        wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
+        coreURL: new URL('ffmpeg-core.js', baseURL).href,
+        wasmURL: new URL('ffmpeg-core.wasm', baseURL).href,
     });
     state.ffmpeg = { engine: ffmpeg, fetchFile };
     return state.ffmpeg;
@@ -383,6 +409,7 @@ async function exportMp4() {
     if (state.exporting) return;
     stopPreview(true);
     state.exporting = true;
+    state.lastFfmpegLog = '';
     exportButton.disabled = true;
     previewButton.disabled = true;
     resetButton.disabled = true;
@@ -416,7 +443,7 @@ async function exportMp4() {
         drawFrame(getSettings().duration);
     } catch (error) {
         console.error(error);
-        setStatus(`Xuất video thất bại: ${error.message || 'lỗi không xác định'}`, 0);
+        setStatus(`Xuất video thất bại: ${describeError(error)}`, 0);
     } finally {
         state.exporting = false;
         exportButton.disabled = false;
@@ -498,6 +525,7 @@ function resetStudio() {
     positionYInput.value = '62';
     maxLinesInput.value = '6';
     panelWidthInput.value = '86';
+    previewSeekInput.value = '0';
     updateLabels();
     progressBar.style.width = '0%';
     setStatus('Đã đặt lại. Hãy chọn ảnh hoặc bắt đầu bằng nền màu.');
@@ -524,6 +552,13 @@ fitDurationButton.addEventListener('click', () => {
     const calculated = Math.ceil(settings.text.length / charactersPerSecond + 4);
     setDuration(calculated);
     setStatus(`Đã tính thời lượng khoảng ${getSettings().duration} giây theo nội dung.`);
+});
+
+previewSeekInput.addEventListener('input', () => {
+    if (state.previewing) stopPreview(false);
+    const seekTime = Number(previewSeekInput.value);
+    drawFrame(seekTime);
+    setStatus(`Đang xem khung hình tại ${seekTime.toFixed(1)} giây. Bấm Xem trước để chạy từ vị trí này.`);
 });
 
 [textInput, textModeInput, imageFitInput, effectInput, speedInput, durationInput, fontSizeInput, fontInput, textColorInput, positionXInput, positionYInput, maxLinesInput, panelWidthInput].forEach((control) => {
